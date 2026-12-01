@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>晨星團隊看板</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --panel: #e9ebef; --card: #fff; --text: #1d2330; --muted: #5d6678;
+    --line: #d5d9e0; --accent: #2f5fd0; --danger: #b3261e; --danger-bg: #fdecea;
+    --warn: #8a5a00; --warn-bg: #fff4d6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14171d; --panel: #1d222b; --card: #262c37; --text: #e8ebf1; --muted: #9ea7b8;
+      --line: #39414f; --accent: #8fb0ff; --danger: #ffb4ab; --danger-bg: #4a1f1c;
+      --warn: #ffd480; --warn-bg: #43340f;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, "Microsoft JhengHei", "PingFang TC", sans-serif; }
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 15px; margin: 0 0 8px; }
+  .sync { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+  button, select, input { font: inherit; color: var(--text); background: var(--card);
+    border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; }
+  button { cursor: pointer; }
+  .msg { margin: 12px 0 0; padding: 8px 12px; border-radius: 8px; }
+  #error { background: var(--danger-bg); color: var(--danger); }
+  #notice { background: var(--warn-bg); color: var(--warn); position: sticky; top: 8px; z-index: 1; }
+  #filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+  #filters label { display: flex; align-items: center; gap: 4px; }
+  #q { flex: 1 1 220px; min-width: 0; }
+  #matched { color: var(--muted); font-size: 13px; }
+  [hidden] { display: none !important; }
+  #stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 12px 0; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+  .stat b { display: block; font-size: 24px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 13px; }
+  .stat.alert b { color: var(--danger); }
+  section { background: var(--panel); border-radius: 10px; padding: 10px; min-width: 0; }
+  #unconfirmed { margin-bottom: 12px; }
+  #unconfirmed .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; align-items: start; }
+  #board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
+  #board .list { display: grid; gap: 8px; }
+  .empty { color: var(--muted); font-size: 13px; }
+  article { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px; overflow-wrap: anywhere; cursor: pointer; }
+  article:hover { border-color: var(--accent); }
+  .foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; }
+  dialog { width: min(420px, calc(100vw - 32px)); background: var(--card); color: var(--text);
+    border: 1px solid var(--line); border-radius: 10px; padding: 16px; overflow-wrap: anywhere; }
+  dialog::backdrop { background: rgb(0 0 0 / 0.5); }
+  dialog label { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+  dialog label select { flex: 0 1 200px; }
+  .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  .top { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 13px; }
+  h3 { font-size: 15px; margin: 4px 0 6px; }
+  .tags { display: flex; flex-wrap: wrap; gap: 4px; font-size: 12px; }
+  .tag { border: 1px solid var(--line); border-radius: 99px; padding: 0 8px; }
+  .tag.high, .tag.late { background: var(--danger-bg); color: var(--danger); border-color: transparent; }
+  .meta { color: var(--muted); font-size: 13px; margin-top: 6px; }
+  details { margin-top: 8px; font-size: 13px; }
+  summary { cursor: pointer; color: var(--accent); }
+  details p { margin: 4px 0 0; }
+  @media (max-width: 760px) { #board { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>晨星團隊看板</h1>
+  <div class="sync">
+    <span id="updated">讀取中…</span>
+    <button id="refresh" type="button">重新整理</button>
+  </div>
+</header>
+<div id="error" class="msg" role="alert" hidden></div>
+<div id="notice" class="msg" role="status" hidden></div>
+<div id="stats"></div>
+<div id="filters">
+  <input id="q" type="search" placeholder="搜尋編號、標題、提出人、負責人、備註" aria-label="關鍵字搜尋">
+  <label>類別 <select id="f-category"><option value="">全部</option></select></label>
+  <label>優先度 <select id="f-priority"><option value="">全部</option></select></label>
+  <button id="clear" type="button">清除篩選</button>
+  <span id="matched" role="status"></span>
+</div>
+<section id="unconfirmed" hidden></section>
+<main id="board"></main>
+
+<dialog id="editor" aria-labelledby="editor-title">
+  <form id="editor-form" method="dialog">
+    <h2 id="editor-title"></h2>
+    <label>狀態 <select id="e-status"></select></label>
+    <label>負責人 <select id="e-owner"></select></label>
+    <div class="actions">
+      <button id="e-cancel" type="button">取消</button>
+      <button type="submit">儲存</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+"use strict";
+
+// 這裡只能放公開金鑰（publishable key）。管理用的金鑰絕對不要放進這個檔案。
+const API = "https://uomvqchaknfrtfrutkbg.supabase.co/rest/v1/requests";
+const KEY = "sb_publishable_M3kDD5hhxswBpRhg0H208A_wX0dCasU";
+
+// 名單要和 supabase/access-rules.sql 一致
+const STATUSES = ["待處理", "進行中", "已完成", "待確認"];
+const OWNERS = ["未指派", "晴晴", "柏翰", "安安", "達叔", "芸芸"];
+const COLUMNS = ["待處理", "進行中", "已完成"];
+const PRIORITY_ORDER = { "高": 0, "中": 1, "低": 2 };
+const SEARCH_FIELDS = ["id", "title", "requester", "owner", "note", "source"];
+
+let editing = null;       // 編輯視窗打開當下的那一筆資料
+
+let rows = null;          // null 代表還沒成功讀到過
+let loadSeq = 0;          // 用來丟掉過期的讀取結果
+let saving = 0;
+let shown = "";           // 目前畫面對應的資料，沒變就不重畫
+const openDetails = new Set();
+const $ = (id) => document.getElementById(id);
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function showMessage(id, text) {
+  $(id).textContent = text || "";
+  $(id).hidden = !text;
+}
+
+async function api(query, options = {}) {
+  const response = await fetch(API + query, {
+    ...options,
+    cache: "no-store",
+    headers: { apikey: KEY, "Content-Type": "application/json", Prefer: "return=representation" },
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.message || "HTTP " + response.status);
+  }
+  return response.json();
+}
+
+async function load(force) {
+  if (saving) return;
+  const seq = ++loadSeq;
+  try {
+    const data = await api("?select=*&order=id");
+    if (seq !== loadSeq) return;
+    rows = data;
+    showMessage("error", data.length ? "" : "讀到 0 筆資料。請確認資料表和存取規則。");
+    $("updated").textContent = "更新於 " + new Date().toLocaleTimeString("zh-TW", { hour12: false });
+    render(force);
+  } catch (err) {
+    if (seq !== loadSeq) return;
+    showMessage("error", "讀取失敗：" + err.message + (rows ? "（畫面上是上次讀到的資料）" : ""));
+    if (!rows) $("updated").textContent = "尚未讀到資料";
+    else if (force) render(true);
+  }
+}
+
+async function save(row, changes) {
+  saving++;
+  loadSeq++;
+  showMessage("notice", "");
+  try {
+    // 帶上原值當條件：別人已經改過的話，這次更新不會命中任何一筆
+    const filter = "?id=eq." + encodeURIComponent(row.id) +
+      Object.keys(changes).map((f) => "&" + f + "=eq." + encodeURIComponent(row[f])).join("");
+    const result = await api(filter, { method: "PATCH", body: JSON.stringify(changes) });
+    if (!result.length) {
+      showMessage("notice", row.id + " 沒有寫入：可能別人已先改過。畫面已更新成最新內容，請確認後再改一次。");
+    }
+  } catch (err) {
+    showMessage("notice", row.id + " 寫入失敗：" + err.message);
+  }
+  saving--;
+  await load(true);
+}
+
+function localToday() {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+}
+
+const isOpen = (r) => r.status !== "已完成";
+const isOverdue = (r) => isOpen(r) && r.due_date !== null && r.due_date < localToday();
+
+function compare(a, b) {
+  return (PRIORITY_ORDER[a.priority] ?? 3) - (PRIORITY_ORDER[b.priority] ?? 3)
+    || (a.due_date || "9999").localeCompare(b.due_date || "9999")
+    || a.id.localeCompare(b.id);
+}
+
+function fillSelect(select, choices, current) {
+  const options = choices.includes(current) ? choices : [current, ...choices];
+  select.replaceChildren(...options.map((value) => new Option(value, value)));
+  select.value = current;
+}
+
+function openEditor(row) {
+  editing = { ...row };
+  $("editor-title").textContent = row.id + "　" + row.title;
+  fillSelect($("e-status"), STATUSES, row.status);
+  fillSelect($("e-owner"), OWNERS, row.owner);
+  $("editor").showModal();
+}
+
+function submitEditor() {
+  const changes = {};
+  if ($("e-status").value !== editing.status) changes.status = $("e-status").value;
+  if ($("e-owner").value !== editing.owner) changes.owner = $("e-owner").value;
+  if (Object.keys(changes).length) save(editing, changes);
+}
+
+function card(row) {
+  const node = el("article");
+  node.dataset.id = row.id;
+
+  const top = el("div", "top");
+  top.append(el("span", "", row.id), el("span", "", row.requester || ""));
+
+  const tags = el("div", "tags");
+  tags.append(el("span", "tag", "類別：" + (row.category || "—")));
+  tags.append(el("span", row.priority === "高" ? "tag high" : "tag", "優先度：" + (row.priority || "—")));
+  if (row.due_date) {
+    tags.append(el("span", isOverdue(row) ? "tag late" : "tag",
+      (isOverdue(row) ? "逾期：" : "完成日：") + row.due_date));
+  }
+
+  // 按鈕讓鍵盤使用者也能打開編輯視窗；滑鼠點卡片任何地方都可以
+  const foot = el("div", "foot");
+  const edit = el("button", "", "修改");
+  edit.type = "button";
+  edit.setAttribute("aria-label", "修改 " + row.id);
+  foot.append(el("span", "", "負責人：" + row.owner), edit);
+
+  node.append(top, el("h3", "", row.title), tags, foot);
+  node.addEventListener("click", (event) => {
+    if (!event.target.closest("details")) openEditor(row);
+  });
+
+  if (row.note || row.source) {
+    const details = el("details");
+    details.open = openDetails.has(row.id);
+    details.addEventListener("toggle", () => {
+      if (details.open) openDetails.add(row.id); else openDetails.delete(row.id);
+    });
+    details.append(el("summary", "", "備註與出處"));
+    if (row.note) details.append(el("p", "", row.note));
+    if (row.source) details.append(el("p", "meta", "出處：" + row.source));
+    node.append(details);
+  }
+  return node;
+}
+
+function fillSection(section, title, items) {
+  const list = el("div", "list");
+  list.append(...items.sort(compare).map(card));
+  if (!items.length) list.append(el("div", "empty", "目前沒有項目"));
+  section.replaceChildren(el("h2", "", title + "（" + items.length + "）"), list);
+}
+
+// 篩選選單的選項來自資料本身，保留目前選到的值
+function fillFilter(select, values) {
+  const current = select.value;
+  const options = [...new Set(current ? [...values, current] : values)];
+  select.replaceChildren(new Option("全部", ""), ...options.map((value) => new Option(value, value)));
+  select.value = current;
+}
+
+function filteredRows() {
+  const category = $("f-category").value;
+  const priority = $("f-priority").value;
+  const keyword = $("q").value.trim().toLowerCase();
+  return rows.filter((r) =>
+    (!category || r.category === category) &&
+    (!priority || r.priority === priority) &&
+    (!keyword || SEARCH_FIELDS.some((f) => String(r[f] || "").toLowerCase().includes(keyword))));
+}
+
+function render(force) {
+  // 日期也算進去，跨日後逾期標記才會更新
+  const signature = localToday() + JSON.stringify(rows);
+  if (!force && signature === shown) return;
+  shown = signature;
+
+  const count = (test) => rows.filter(test).length;
+  const stats = [
+    ["全部", rows.length],
+    ...["待處理", "進行中", "已完成", "待確認"].map((s) => [s, count((r) => r.status === s)]),
+    ["高優先未完成", count((r) => r.priority === "高" && isOpen(r)), true],
+    ["逾期未完成", count(isOverdue), true],
+  ];
+  $("stats").replaceChildren(...stats.map(([label, value, alert]) => {
+    const box = el("div", alert && value ? "stat alert" : "stat");
+    box.append(el("b", "", value), el("span", "", label));
+    return box;
+  }));
+
+  // 上方統計一律算全部資料；篩選只影響下面的卡片
+  fillFilter($("f-category"), rows.map((r) => r.category).sort((a, b) => a.localeCompare(b, "zh-Hant")));
+  fillFilter($("f-priority"), [...rows].sort(compare).map((r) => r.priority));
+  const visible = filteredRows();
+  $("matched").textContent = "顯示 " + visible.length + " / " + rows.length + " 筆";
+
+  // 三欄以外的狀態一律放上方，卡片才不會消失
+  const others = visible.filter((r) => !COLUMNS.includes(r.status));
+  $("unconfirmed").hidden = !others.length;
+  fillSection($("unconfirmed"), "待確認", others);
+
+  $("board").replaceChildren(...COLUMNS.map((status) => {
+    const section = el("section");
+    section.dataset.status = status;
+    fillSection(section, status, visible.filter((r) => r.status === status));
+    return section;
+  }));
+}
+
+const applyFilters = () => { if (rows) render(true); };
+$("q").addEventListener("input", applyFilters);
+$("f-category").addEventListener("change", applyFilters);
+$("f-priority").addEventListener("change", applyFilters);
+$("clear").addEventListener("click", () => {
+  $("q").value = $("f-category").value = $("f-priority").value = "";
+  applyFilters();
+});
+$("editor-form").addEventListener("submit", submitEditor);
+$("e-cancel").addEventListener("click", () => $("editor").close());
+$("refresh").addEventListener("click", () => load(true));
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load(false); });
+setInterval(() => { if (!document.hidden) load(false); }, 30000);
+load(true);
+</script>
+</body>
+</html>
